@@ -43,9 +43,29 @@ Expected:
 ```
 hci0 driver       aic_btusb
 hciconfig hci0    UP RUNNING PSCAN ISCAN, ACL MTU 1021
+features          00 00 00 00 40 00 09 00  (BR/EDR, EIR, SSP)
+ssp               Read Simple Pairing Mode = 01
 btmgmt -i 0 info  current settings include br/edr
 dmesg             aic8800-classic: classic HCI gate disabled
 ```
+
+## A2DP sink
+
+BlueZ delays authorization of an incoming A2DP connection until it has
+completed reverse service discovery. If that discovery never runs, the
+L2CAP channel stays pending for 40 s and is then closed ("security
+block"), even for a trusted device. With `ReverseServiceDiscovery`
+enabled (the default), set:
+
+```ini
+# /etc/bluetooth/main.conf
+[General]
+ReverseServiceDiscovery = false
+```
+
+and restart `bluetooth`. The device must also be trusted
+(`bluetoothctl trust <addr>`), otherwise BlueZ asks an agent to
+authorize the service.
 
 ## Uninstall
 
