@@ -35,13 +35,24 @@ Unknown layouts are left untouched and logged.
 ### 2. `aic_btusb` — feature fixup and bring-up
 
 In the interrupt receive path, the driver rewrites the Read Local
-Features command complete (`0x1003`): byte 4 bit 5 (`BR/EDR Not
-Supported`) is cleared before the event reaches the HCI core
-(`aic_classic_fixup_event()`). The kernel then:
+Features command complete (`0x1003`) before the event reaches the HCI
+core (`aic_classic_fixup_event()`):
+
+- clears byte 4 bit 5 (`BR/EDR Not Supported`);
+- sets byte 6 bit 0 (Extended Inquiry Response) and byte 6 bit 3
+  (Simple Pairing).
+
+The kernel then:
 
 - reads the ACL buffer size during init (`acl_mtu = 1021`),
 - grants `HCI_LM_ACCEPT` from `hci_proto_connect_ind()`,
-- advertises `br/edr` in mgmt settings.
+- advertises `br/edr` in mgmt settings,
+- enables SSP at init (`Write Simple Pairing Mode`), so pairing is
+  authenticated Just Works instead of legacy PIN.
+
+Without the SSP bit the kernel falls back to legacy PIN pairing; the
+resulting unauthenticated link key is rejected by some peers (Android
+returns `0x0E`, "Connection Rejected due to Security Reasons").
 
 `hdev->setup` also sets the HCI event mask to all ones and runs a clean
 page-scan cycle (scan off → page-scan activity `0x0012/0x0012` → scan

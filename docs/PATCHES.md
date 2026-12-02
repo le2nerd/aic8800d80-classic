@@ -18,9 +18,11 @@ kernel `6.18.65-current-sunxi64`.
 `driver/patches/0002-aic8800-btusb-classic-bringup.patch`
 
 - `aic_btusb/aic_btusb.c`:
-  - `aic_classic_fixup_event()`: clear `BR/EDR Not Supported` (byte 4
-    bit 5) in the Read Local Features (`0x1003`) command complete on
-    the receive path
+  - `aic_classic_fixup_event()`: rewrite the Read Local Features
+    (`0x1003`) command complete on the receive path:
+    - clear byte 4 bit 5 (`BR/EDR Not Supported`)
+    - set byte 6 bit 0 (Extended Inquiry Response)
+    - set byte 6 bit 3 (Simple Pairing)
   - `enable_classic` parameter and `hdev->setup`: HCI event mask all
     ones, clean page-scan cycle
 
@@ -53,8 +55,22 @@ Read Local Features command complete layout:
 [6..13] features
 ```
 
-The driver clears bit 5 of `features[4]` (`[6+8]`), i.e. the
-`BR/EDR Not Supported` bit, before passing the event to the HCI core.
+The driver rewrites the feature bytes before passing the event to the
+HCI core:
+
+| byte | bit | meaning | action |
+|---|---|---|---|
+| `features[4]` (`p[8]`) | 5 | `BR/EDR Not Supported` | clear |
+| `features[6]` (`p[10]`) | 0 | Extended Inquiry Response | set |
+| `features[6]` (`p[10]`) | 3 | Simple Pairing | set |
+
+Expected reply after the fix: `05 03 10 00 00 00 00 00 40 00 09 00`.
+
+Setting the Simple Pairing bit makes the kernel send
+`Write Simple Pairing Mode` at init; pairing is then authenticated
+Just Works. Without it the kernel uses legacy PIN pairing, and peers
+may reject the resulting unauthenticated link key (`0x0E`,
+"Connection Rejected due to Security Reasons").
 
 ## HCI bring-up
 

@@ -13,7 +13,7 @@
  struct btusb_data {
      struct hci_dev       *hdev;
      struct usb_device    *udev;
-@@ -3804,6 +3810,33 @@
+@@ -3804,6 +3810,41 @@
      spin_unlock_irqrestore(&data->rxlock, flags);
  }
  
@@ -42,12 +42,20 @@
 +
 +    /* p[4..11] = features; byte 4 bit 5 = BR/EDR Not Supported */
 +    p[8] &= ~0x20;
++
++    /*
++     * The vendor gate also zeroes the classic feature page, so the host
++     * never enables Simple Pairing and the peer only gets an
++     * unauthenticated legacy link. The radio does support SSP.
++     */
++    p[10] |= 0x01;  /* features[6] bit0: Extended Inquiry Response */
++    p[10] |= 0x08;  /* features[6] bit3: Simple Pairing */
 +}
 +
  static int btusb_recv_intr(struct btusb_data *data, void *buffer, int count)
  {
      struct sk_buff *skb;
-@@ -3850,6 +3883,7 @@
+@@ -3850,6 +3891,7 @@
  
          if (bt_cb(skb)->expect == 0) {
              /* Complete frame */
@@ -55,7 +63,7 @@
              hci_recv_frame(data->hdev, skb);
              skb = NULL;
          }
-@@ -5022,6 +5056,51 @@
+@@ -5022,6 +5064,51 @@
  }
  
  
@@ -107,7 +115,7 @@
  static int btusb_probe(struct usb_interface *intf, const struct usb_device_id *id)
  {
      struct usb_device *udev = interface_to_usbdev(intf);
-@@ -5154,10 +5233,12 @@
+@@ -5154,10 +5241,12 @@
      hdev->send     = btusb_send_frame;
      hdev->notify   = btusb_notify;
  #if (CONFIG_BLUEDROID == 0)

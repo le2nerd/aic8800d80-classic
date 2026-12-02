@@ -30,10 +30,15 @@ File: `USB/driver_fw/drivers/aic_btusb/aic_btusb.c`
 
 Adds:
 
-1. `aic_classic_fixup_event()` — on the interrupt receive path, clear
-   `BR/EDR Not Supported` (byte 4 bit 5) in the Read Local Features
-   (`0x1003`) command complete. The HCI core then reads the ACL buffer
-   size, accepts inbound connections and advertises `br/edr`.
+1. `aic_classic_fixup_event()` — on the interrupt receive path, correct
+   the Read Local Features (`0x1003`) command complete:
+   - clear `BR/EDR Not Supported` (byte 4 bit 5);
+   - set `Extended Inquiry Response` (byte 6 bit 0) and
+     `Simple Pairing` (byte 6 bit 3).
+
+   The HCI core then reads the ACL buffer size, accepts inbound
+   connections, advertises `br/edr`, and enables SSP at init instead of
+   falling back to legacy PIN pairing.
 2. `enable_classic` parameter and an `hdev->setup` callback that sets
    the HCI event mask to all ones and runs the clean page-scan cycle
    (scan off, page-scan activity `0x0012/0x0012`, scan on).
@@ -79,10 +84,12 @@ depmod -a && reboot
 With the **stock** `fw_patch_8800d80_u02.bin` on disk and these patches:
 
 ```
-dmesg:  aic8800-classic: classic HCI gate disabled
-disk:   f0e2f5bb…f6218f (stock)
-hci0:   aic_btusb, UP RUNNING PSCAN ISCAN, ACL MTU 1021
-HCI:    Write Scan Enable -> Success
+dmesg:   aic8800-classic: classic HCI gate disabled
+disk:    f0e2f5bb…f6218f (stock)
+hci0:    aic_btusb, UP RUNNING PSCAN ISCAN, ACL MTU 1021
+features: 00 00 00 00 40 00 09 00   (BR/EDR, EIR, SSP)
+HCI:     Write Scan Enable -> Success
+SSP:     Simple Pairing Mode enabled at init
 ```
 
-and a peer can pair and use classic profiles.
+and a peer can pair (SSP Just Works, no PIN) and use classic profiles.

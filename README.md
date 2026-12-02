@@ -22,7 +22,9 @@ make it behave as a BR/EDR capable controller:
   kernel reads the ACL buffer size, accepts incoming connections and
   advertises `br/edr`,
 - sets the HCI event mask and page-scan configuration needed for
-  inbound classic connections.
+  inbound classic connections,
+- advertises EIR and Simple Pairing, so pairing is authenticated
+  Just Works instead of legacy PIN.
 
 HFP/HSP is not supported by the hardware (SCO MTU `0:0`).
 
