@@ -1,0 +1,123 @@
+--- a/aic_btusb/aic_btusb.c
++++ b/aic_btusb/aic_btusb.c
+@@ -92,6 +92,12 @@
+ module_param(btdual, int, 0660);
+ module_param(bt_support, int, 0660);
+ 
++/* aic8800-classic: bring-up for the LE-only SKU of the AIC8800D80 */
++static bool enable_classic = true;
++module_param(enable_classic, bool, 0644);
++MODULE_PARM_DESC(enable_classic,
++	"Enable classic BR/EDR bring-up for the AIC8800D80 (event mask, page scan)");
++
+ struct btusb_data {
+     struct hci_dev       *hdev;
+     struct usb_device    *udev;
+@@ -3804,6 +3810,33 @@
+     spin_unlock_irqrestore(&data->rxlock, flags);
+ }
+ 
++/*
++ * aic8800-classic: the controller reports "BR/EDR Not Supported" in the
++ * Read Local Features command complete even though the baseband supports
++ * BR/EDR. Clear that bit on the way up, so the HCI core reads the ACL
++ * buffer size, accepts inbound connections and advertises br/edr.
++ */
++static void aic_classic_fixup_event(struct sk_buff *skb)
++{
++    struct hci_event_hdr *hdr;
++    u8 *p;
++
++    if (!skb || skb->len < HCI_EVENT_HDR_SIZE + 12)
++        return;
++
++    hdr = hci_event_hdr(skb);
++    if (hdr->evt != HCI_EV_CMD_COMPLETE)
++        return;
++
++    p = skb->data + HCI_EVENT_HDR_SIZE;
++    if (p[1] != (HCI_OP_READ_LOCAL_FEATURES & 0xff) ||
++        p[2] != (HCI_OP_READ_LOCAL_FEATURES >> 8))
++        return;
++
++    /* p[4..11] = features; byte 4 bit 5 = BR/EDR Not Supported */
++    p[8] &= ~0x20;
++}
++
+ static int btusb_recv_intr(struct btusb_data *data, void *buffer, int count)
+ {
+     struct sk_buff *skb;
+@@ -3850,6 +3883,7 @@
+ 
+         if (bt_cb(skb)->expect == 0) {
+             /* Complete frame */
++            aic_classic_fixup_event(skb);
+             hci_recv_frame(data->hdev, skb);
+             skb = NULL;
+         }
+@@ -5022,6 +5056,51 @@
+ }
+ 
+ 
++#if (CONFIG_BLUEDROID == 0)
++/*
++ * aic8800-classic: the AIC8800D80 ROM suppresses classic HCI events
++ * under the default event mask and its page-scan engine can keep a
++ * stale context after an outbound connection. Both are fixed here.
++ */
++static int aic_btusb_classic_setup(struct hci_dev *hdev)
++{
++	u8 evmask[8];
++	struct hci_cp_write_page_scan_activity act;
++	u8 scan;
++	int err;
++
++	if (!enable_classic)
++		return 0;
++
++	memset(evmask, 0xff, sizeof(evmask));
++	err = __hci_cmd_sync_status(hdev, HCI_OP_SET_EVENT_MASK,
++				    sizeof(evmask), evmask, HCI_CMD_TIMEOUT);
++	if (err)
++		bt_dev_warn(hdev, "classic: set event mask failed (%d)", err);
++
++	scan = 0x00;
++	err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_SCAN_ENABLE,
++				    1, &scan, HCI_CMD_TIMEOUT);
++	if (err)
++		bt_dev_warn(hdev, "classic: scan off failed (%d)", err);
++
++	act.interval = cpu_to_le16(0x0012);
++	act.window = cpu_to_le16(0x0012);
++	err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_PAGE_SCAN_ACTIVITY,
++				    sizeof(act), &act, HCI_CMD_TIMEOUT);
++	if (err)
++		bt_dev_warn(hdev, "classic: page scan activity failed (%d)", err);
++
++	scan = 0x03;
++	err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_SCAN_ENABLE,
++				    1, &scan, HCI_CMD_TIMEOUT);
++	if (err)
++		bt_dev_warn(hdev, "classic: scan on failed (%d)", err);
++
++	return 0;
++}
++#endif
++
+ static int btusb_probe(struct usb_interface *intf, const struct usb_device_id *id)
+ {
+     struct usb_device *udev = interface_to_usbdev(intf);
+@@ -5154,10 +5233,12 @@
+     hdev->send     = btusb_send_frame;
+     hdev->notify   = btusb_notify;
+ #if (CONFIG_BLUEDROID == 0)
++    if (enable_classic)
++        hdev->setup = aic_btusb_classic_setup;
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(4, 0, 9)
+     hdev->shutdown = btusb_shutdown;
+ #endif
+-#endif //(CONFIG_BLUEDROIF == 0)
++#endif //(CONFIG_BLUEDROID == 0)
+ 
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(3, 4, 0)
+     hci_set_drvdata(hdev, data);

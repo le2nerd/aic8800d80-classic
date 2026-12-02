@@ -1,0 +1,59 @@
+--- a/aic8800/aic_load_fw/aicbluetooth.c
++++ b/aic8800/aic_load_fw/aicbluetooth.c
+@@ -155,6 +155,46 @@
+ module_param_string(saved_sdk_ver, saved_sdk_ver,64, 0660);
+ #endif
+ 
++/*
++ * aic8800-classic: the AIC8800D80 USB BT core ships in an LE-only
++ * configuration. Its vendor BT patch (uploaded to BT core RAM at
++ * 0x0020B43C) contains a command-class filter that rejects classic
++ * HCI commands even though the mask ROM implements them.
++ *
++ * Patch the two affected instructions in memory at upload time
++ * instead of shipping a modified firmware file. The blob layout is
++ * verified first; unknown versions are left untouched.
++ */
++static bool enable_classic = true;
++module_param(enable_classic, bool, 0644);
++MODULE_PARM_DESC(enable_classic,
++	"Patch the AIC8800D80 BT patch in memory to allow classic HCI commands");
++
++static void aic_classic_patch_bt_blob(const char *name, u8 *buf, int size)
++{
++	static const u8 gate_old[4] = { 0x12, 0xf0, 0x91, 0x0f };
++	static const u8 gate_new[4] = { 0x12, 0xf0, 0x00, 0x0f };
++	static const u8 rdbs_old[4] = { 0x41, 0xf2, 0x05, 0x03 };
++	static const u8 rdbs_new[4] = { 0x4f, 0xf6, 0x99, 0x43 };
++
++	if (!enable_classic || !name || !buf)
++		return;
++	if (strcmp(name, "fw_patch_8800d80_u02.bin"))
++		return;
++	if (size < 0x0D16) {
++		pr_warn("aic8800-classic: BT patch too small (%d)\n", size);
++		return;
++	}
++	if (memcmp(buf + 0x0CB6, gate_old, 4) ||
++	    memcmp(buf + 0x0D12, rdbs_old, 4)) {
++		pr_warn("aic8800-classic: unknown BT patch layout, not patching\n");
++		return;
++	}
++	memcpy(buf + 0x0CB6, gate_new, 4);
++	memcpy(buf + 0x0D12, rdbs_new, 4);
++	pr_info("aic8800-classic: classic HCI gate disabled\n");
++}
++
+ 
+ 
+ const u32 crc_tab[256] =
+@@ -464,6 +504,9 @@
+             return -1;
+     }
+ 
++    /* aic8800-classic: lift the classic HCI gate in the BT patch */
++    aic_classic_patch_bt_blob(filename, (u8 *)dst, size);
++
+     /* Copy the file on the Embedded side */
+     printk("### Upload %s firmware, @ = %x  size=%d\n", filename, fw_addr, size);
+ 
